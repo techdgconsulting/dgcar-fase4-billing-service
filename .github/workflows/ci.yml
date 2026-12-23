@@ -20,6 +20,10 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
+      - name: Validar contrato OpenAPI
+        run: >-
+          docker run --rm -v "${{ github.workspace }}:/spec:ro"
+          redocly/cli:2.98.0 lint --extends=minimal /spec/openapi/billing-service.yaml
       - name: Build, testes, gate JaCoCo (90% linhas) e SpotBugs
         run: mvn -B -ntp clean verify
       - name: Validar artefatos de cobertura
