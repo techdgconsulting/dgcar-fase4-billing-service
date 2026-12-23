@@ -1,0 +1,6 @@
+﻿.checkpoints/
+target/
+.env
+.terraform/
+*.tfstate
+*.tfstate.*

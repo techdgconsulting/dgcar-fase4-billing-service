@@ -1,0 +1,417 @@
+openapi: 3.0.3
+info:
+  title: Billing — API local
+  version: 0.1.0
+  description: API experimental restrita ao loopback; os perfis autorizados dependem da operação.
+servers:
+  - url: http://127.0.0.1:8084
+security:
+  - bearerAuth: []
+paths:
+  /v1/orcamentos/notificacoes/{mensagemId}/entrega:
+    get:
+      summary: Consulta a entrega de uma notificação de orçamento
+      description: ATENDENTE ou GESTOR consulta o Notification através do Billing. Não encontrada no Notification pode indicar atraso ou falha de processamento; não comprova que o e-mail não foi enviado. ENVIADA não comprova leitura.
+      parameters:
+        - {name: mensagemId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Estado encontrado ou ausência de registro no Notification.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mensagemId, encontradaNoNotification]
+                properties:
+                  mensagemId: {type: string, format: uuid}
+                  encontradaNoNotification: {type: boolean}
+                  notificacaoId: {type: string, format: uuid}
+                  statusSolicitacao: {type: string, enum: [PENDENTE, SEM_CONTATO, ENCAMINHADA]}
+                  statusEntrega: {type: string, nullable: true, enum: [PENDENTE, ENVIADA, FALHOU]}
+                  tentativas: {type: integer, minimum: 0}
+                  enviadaEm: {type: string, format: date-time, nullable: true}
+        '400': {description: Identificador ou parâmetro inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Solicitação não encontrada no Billing.}
+        '405': {description: Método não permitido.}
+        '503': {description: Integração não configurada, indisponível ou resposta inválida.}
+  /v1/ordens/{osId}/orcamentos:
+    get:
+      summary: Lista versões de orçamento de uma OS
+      description: ATENDENTE e GESTOR consultam os dados do Billing; CLIENTE precisa ser titular da OS. Até 100 versões por página, ordenadas por versão. Páginas não constituem snapshot e lista vazia não comprova existência da OS.
+      parameters:
+        - {name: osId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: aposVersao, in: query, required: false, schema: {type: integer, minimum: 0, default: 0}}
+      responses:
+        '200':
+          description: Versões de orçamento e indicador de continuação.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [osId, orcamentos, haMais]
+                properties:
+                  osId: {type: string, format: uuid}
+                  haMais: {type: boolean}
+                  orcamentos:
+                    type: array
+                    items:
+                      type: object
+                      required: [orcamentoId, versao, status, valorTotal, validadeEm]
+                      properties:
+                        orcamentoId: {type: integer, format: int64}
+                        versao: {type: integer, minimum: 1}
+                        status: {type: string}
+                        valorTotal: {type: number}
+                        validadeEm: {type: string, format: date-time, nullable: true}
+        '400': {description: Identificador ou cursor inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: OS não pertence ao cliente.}
+        '405': {description: Método não permitido.}
+        '503': {description: Banco ou verificação de titularidade indisponível.}
+  /v1/orcamentos/{orcamentoId}/decisao-operacional:
+    post:
+      summary: Registra decisão do cliente informada ao atendimento
+      description: ATENDENTE ou GESTOR registra aprovação ou recusa para a versão indicada, com identificação do operador e chave de idempotência. A operação registra a declaração do operador, sem comprovar por si só a manifestação externa do cliente.
+      parameters:
+        - {name: orcamentoId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decisao, versao]
+              properties:
+                decisao: {type: string, enum: [APROVADO, RECUSADO]}
+                versao: {type: integer, minimum: 1}
+      responses:
+        '200': {description: Repetição idempotente.}
+        '201': {description: Decisão registrada e evento enfileirado.}
+        '400': {description: Dados inválidos.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Orçamento inexistente.}
+        '405': {description: Método não permitido.}
+        '409': {description: Conflito de versão, chave ou estado do orçamento.}
+        '413': {description: Corpo muito grande.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Banco indisponível.}
+  /v1/orcamentos/notificacoes/{mensagemId}:
+    get:
+      summary: Consulta a publicação de uma solicitação de e-mail
+      description: ATENDENTE ou GESTOR consulta o estado da intenção no Billing. PUBLICADA indica confirmação do broker, não entrega de e-mail; CANCELADA não informa o motivo. A resposta não contém o corpo nem os links.
+      parameters:
+        - {name: mensagemId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Estado da intenção de publicação.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mensagemId, orcamentoId, osId, criadaEm, status, publicadaEm, canceladaEm]
+                properties:
+                  mensagemId: {type: string, format: uuid}
+                  orcamentoId: {type: integer, format: int64}
+                  osId: {type: string, format: uuid}
+                  criadaEm: {type: string, format: date-time}
+                  status: {type: string, enum: [PENDENTE, PUBLICADA, CANCELADA]}
+                  publicadaEm: {type: string, format: date-time, nullable: true}
+                  canceladaEm: {type: string, format: date-time, nullable: true}
+        '400': {description: Identificador ou parâmetro inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Solicitação não encontrada.}
+        '405': {description: Método não permitido.}
+        '503': {description: Banco indisponível.}
+  /v1/orcamentos/{orcamentoId}/notificar-cliente:
+    post:
+      summary: Agenda e-mail de decisão do orçamento
+      description: Para ATENDENTE ou GESTOR, sem corpo. Consulta o cliente da OS e registra uma solicitação ao Notification com valor e links de aprovação e recusa. Uma nova solicitação substitui o token anterior. O aceite não comprova entrega do e-mail.
+      parameters:
+        - {name: orcamentoId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '202':
+          description: Solicitação registrada para publicação assíncrona.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mensagemId]
+                properties:
+                  mensagemId: {type: string, format: uuid}
+        '400': {description: Identificador, corpo ou parâmetros inválidos.}
+        '401': {description: Token de acesso ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Orçamento inexistente.}
+        '405': {description: Método não permitido.}
+        '409': {description: Orçamento indisponível para decisão.}
+        '503': {description: Origem dos links não configurada, banco ou OS indisponível.}
+  /v1/orcamentos/{orcamentoId}/link-decisao:
+    post:
+      summary: Emite credencial de decisão para um orçamento
+      description: Para ATENDENTE ou GESTOR. Retorna o token sigiloso, seu vencimento e, quando a origem pública está configurada, URLs distintas de aprovação e reprovação. Não envia notificação. Cada emissão invalida o token pendente anterior e não é idempotente.
+      parameters:
+        - {name: orcamentoId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '201':
+          description: Credencial emitida; preservar sigilo do corpo e utilizar transporte protegido.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expiraEm]
+                properties:
+                  token: {type: string, minLength: 43, maxLength: 43}
+                  expiraEm: {type: string, format: date-time}
+                  linkAprovacao: {type: string, format: uri, nullable: true}
+                  linkReprovacao: {type: string, format: uri, nullable: true}
+        '400': {description: Identificador, corpo ou parâmetro inválido.}
+        '401': {description: Token de acesso ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '405': {description: Método não permitido.}
+        '409': {description: Orçamento inexistente ou indisponível para decisão.}
+        '503': {description: Banco indisponível.}
+  /api/orcamentos/decisoes-cliente/{token}/aprovar:
+    post:
+      summary: Aprova orçamento por token de uso único
+      description: Não exige login. Preserva o método POST da Fase 3; GET não registra decisão. A inclusão do link no e-mail ainda não está integrada.
+      security: []
+      parameters:
+        - {name: token, in: path, required: true, schema: {type: string, minLength: 43, maxLength: 43}}
+      responses:
+        '200': {description: Decisão registrada e evento enfileirado na outbox.}
+        '400': {description: Corpo ou token malformado.}
+        '404': {description: Token não encontrado.}
+        '405': {description: Método não permitido.}
+        '409': {description: Link já usado ou substituído, ou orçamento indisponível para decisão.}
+        '410': {description: Link expirado.}
+        '503': {description: Banco indisponível.}
+  /api/orcamentos/decisoes-cliente/{token}/recusar:
+    post:
+      summary: Recusa orçamento por token de uso único
+      description: Não exige login. Preserva o método POST da Fase 3; GET não registra decisão. A inclusão do link no e-mail ainda não está integrada.
+      security: []
+      parameters:
+        - {name: token, in: path, required: true, schema: {type: string, minLength: 43, maxLength: 43}}
+      responses:
+        '200': {description: Recusa registrada e evento enfileirado na outbox.}
+        '400': {description: Corpo ou token malformado.}
+        '404': {description: Token não encontrado.}
+        '405': {description: Método não permitido.}
+        '409': {description: Link já usado ou substituído, ou orçamento indisponível.}
+        '410': {description: Link expirado.}
+        '503': {description: Banco indisponível.}
+  /v1/orcamentos/republicacoes/{operacaoId}:
+    get:
+      summary: Consulta uma solicitação de republicação
+      description: Para ATENDENTE ou GESTOR. PUBLICADA indica confirmação da publicação registrada no Billing; não comprova recebimento ou processamento pelo OS.
+      parameters:
+        - {name: operacaoId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Dados e situação da solicitação.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operacaoId, eventoId, operadorId, motivo, solicitadaEm, publicadaEm, status]
+                properties:
+                  operacaoId: {type: string, format: uuid}
+                  eventoId: {type: string, format: uuid}
+                  operadorId: {type: string, format: uuid}
+                  motivo: {type: string}
+                  solicitadaEm: {type: string, format: date-time}
+                  publicadaEm: {type: string, format: date-time, nullable: true}
+                  status: {type: string, enum: [PENDENTE, PUBLICADA]}
+        '400': {description: Identificador ou parâmetros inválidos.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Solicitação inexistente.}
+        '405': {description: Método não permitido.}
+        '503': {description: Banco indisponível.}
+  /v1/orcamentos/eventos/{eventoId}/republicacao:
+    post:
+      summary: Agenda republicação de evento de geração preservado
+      description: Exclusivo a ATENDENTE ou GESTOR. Apenas OrcamentoGerado publicado e com corpo preservado pode ser agendado. O aceite não comprova entrega; a publicação usa o mesmo identificador e conteúdo. Uma única solicitação por evento pode estar pendente.
+      parameters:
+        - {name: eventoId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [motivo]
+              properties:
+                motivo: {type: string, minLength: 1, maxLength: 500, description: Texto sem espaços nas extremidades.}
+      responses:
+        '200': {description: Operação idêntica já registrada; não garante entrega.}
+        '202': {description: Republicação agendada; não garante entrega.}
+        '400': {description: Dados ou chave inválidos.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Evento inexistente.}
+        '405': {description: Método não permitido.}
+        '409': {description: Evento indisponível para recuperação ou conflito de operação pendente.}
+        '413': {description: Corpo excede o limite.}
+        '415': {description: Conteúdo deve ser JSON.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/{osId}/cobrancas:
+    get:
+      summary: Consulta operacional das cobranças e tentativas registradas no Billing
+      description: Disponível a ATENDENTE ou GESTOR. Uma lista vazia reflete apenas o banco do Billing no momento da consulta e não comprova ausência de comandos em trânsito.
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Cobranças individuais e consolidadas, publicações e tentativas de pagamento.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [osId, cobrancas]
+                properties:
+                  osId: {type: string, format: uuid}
+                  cobrancas:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        cobrancaId: {type: string, format: uuid}
+                        tipo: {type: string, enum: [INDIVIDUAL, CONSOLIDADA]}
+                        operacaoId: {type: string, format: uuid}
+                        sagaId: {type: string, format: uuid}
+                        correlationId: {type: string}
+                        status: {type: string}
+                        valor: {type: number, nullable: true}
+                        origem: {type: string, nullable: true}
+                        eventoId: {type: string, format: uuid, nullable: true}
+                        causationId: {type: string, format: uuid, nullable: true}
+                        publicadoEm: {type: string, format: date-time, nullable: true}
+                        evento: {type: object, nullable: true, description: Evento original conforme a outbox do Billing.}
+                        pagamentos:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              operacaoId: {type: string, format: uuid}
+                              status: {type: string}
+                              valor: {type: number}
+                              provedorId: {type: string, format: uuid, nullable: true}
+                              metodoPagamento: {type: string, nullable: true, enum: [DINHEIRO, CARTAO_CREDITO, CARTAO_DEBITO, PIX, BOLETO], description: Nulo em comandos anteriores sem método ou solicitações internas isoladas.}
+        '400': {description: Identificador inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem autorização operacional.}
+        '404': {description: Rota inválida.}
+        '405': {description: Método não permitido.}
+        '503': {description: Banco indisponível.}
+  /v1/orcamentos/pendencias-validade:
+    get:
+      summary: Lista orçamentos pendentes com validade vencida ou desconhecida
+      description: Para ATENDENTE ou GESTOR. Use o último orcamentoId como aposId quando haMais for verdadeiro; as páginas não formam snapshot.
+      parameters:
+        - {name: aposId, in: query, schema: {type: integer, format: int64, minimum: 0, default: 0}}
+        - {name: limite, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+      responses:
+        '200':
+          description: Pendências ordenadas por identificador.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orcamentos, haMais]
+                properties:
+                  haMais: {type: boolean}
+                  orcamentos:
+                    type: array
+                    items:
+                      type: object
+                      required: [orcamentoId, osId, versao, validadeEm, motivo]
+                      properties:
+                        orcamentoId: {type: integer, format: int64}
+                        osId: {type: string, format: uuid}
+                        versao: {type: integer}
+                        validadeEm: {type: string, format: date-time, nullable: true}
+                        motivo: {type: string, enum: [VENCIDO, VALIDADE_DESCONHECIDA]}
+        '400': {description: Paginação inválida.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '503': {description: Banco indisponível.}
+  /v1/orcamentos/{orcamentoId}:
+    get:
+      summary: Consulta orçamento
+      description: ATENDENTE e GESTOR consultam o orçamento no Billing. CLIENTE consulta somente orçamento da própria OS, com titularidade verificada no OS Service.
+      parameters:
+        - $ref: '#/components/parameters/Orcamento'
+      responses:
+        '200':
+          description: Orçamento com itens, preços, status e validade; validadeEm e expirado são nulos quando não há data de origem confiável.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orcamentoId, osId, versao, status, valorTotal, validadeEm, expirado, itens]
+                properties:
+                  orcamentoId: {type: integer, format: int64}
+                  osId: {type: string, format: uuid}
+                  versao: {type: integer}
+                  status: {type: string}
+                  valorTotal: {type: number, description: Soma dos itens desta versão; não representa necessariamente a cobrança consolidada.}
+                  validadeEm: {type: string, format: date-time, nullable: true}
+                  expirado: {type: boolean, nullable: true}
+                  itens: {type: array, items: {type: object}}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Orçamento inexistente ou não pertencente ao cliente.}
+        '503': {description: Banco ou OS indisponível.}
+  /v1/orcamentos/{orcamentoId}/decisao:
+    post:
+      summary: Aprova ou recusa uma versão do orçamento
+      parameters:
+        - $ref: '#/components/parameters/Orcamento'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decisao, versao]
+              properties:
+                decisao: {type: string, enum: [APROVADO, RECUSADO]}
+                versao: {type: integer, minimum: 1}
+      responses:
+        '201': {description: Decisão registrada e evento incluído na outbox.}
+        '200': {description: Repetição idempotente.}
+        '400': {description: Dados ou chave inválidos.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil diferente de CLIENTE.}
+        '404': {description: Orçamento inexistente ou não pertencente ao cliente.}
+        '409': {description: Versão divergente, orçamento já decidido, chave conflitante ou aprovação de orçamento vencido ou sem validade conhecida.}
+        '413': {description: Corpo excede 4096 bytes.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Banco ou OS indisponível.}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Orcamento:
+      name: orcamentoId
+      in: path
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}

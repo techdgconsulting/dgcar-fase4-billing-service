@@ -1,0 +1,15 @@
+spec:
+  template:
+    spec:
+      containers:
+        - name: billing
+          env:
+            - {name: BILLING_PAGAMENTOS_SIMULADOS_LOCAL, value: "true"}
+            - {name: BILLING_PAGAMENTOS_HTTP_BIND, value: "0.0.0.0"}
+            - {name: BILLING_EMULATOR_URL, value: "http://payment-emulator:8090/v1/payments"}
+            - name: BILLING_PAGAMENTOS_TOKEN
+              valueFrom: {secretKeyRef: {name: billing-pagamentos, key: internal-token}}
+            - name: BILLING_WEBHOOK_SECRET
+              valueFrom: {secretKeyRef: {name: payment-segredos, key: webhook-secret}}
+            - name: BILLING_EMULATOR_TOKEN
+              valueFrom: {secretKeyRef: {name: payment-segredos, key: api-token}}
