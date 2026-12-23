@@ -25,7 +25,7 @@ jobs:
           docker run --rm -v "${{ github.workspace }}:/spec:ro"
           redocly/cli:2.98.0 lint --extends=minimal /spec/openapi/billing-service.yaml
       - name: Build, testes, gate JaCoCo (90% linhas) e SpotBugs
-        run: mvn -B -ntp clean verify
+        run: mvn -B -ntp -Ddgcar.billing.ambiente=true clean verify
       - name: Validar artefatos de cobertura
         run: test -s target/jacoco-merged.exec && test -s target/site/jacoco/jacoco.xml
       - name: Construir imagem do serviço
