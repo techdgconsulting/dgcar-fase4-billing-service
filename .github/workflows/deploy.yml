@@ -1,0 +1,226 @@
+name: Deploy Billing Service
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: AWS environment
+        required: true
+        type: choice
+        options: [homolog, prod]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dgcar-billing-deploy-${{ inputs.environment || (github.ref_name == 'main' && 'prod' || 'homolog') }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: (inputs.environment == 'homolog' && (github.ref_name == 'develop' || github.ref_name == 'fase4/desenvolvimento')) || (inputs.environment == 'prod' && github.ref_name == 'main')
+    runs-on:
+      - self-hosted
+      - dgcar-fase4
+      - "${{ inputs.environment || (github.ref_name == 'main' && 'prod' || 'homolog') }}"
+    environment: ${{ inputs.environment || (github.ref_name == 'main' && 'prod' || 'homolog') }}
+    timeout-minutes: 60
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID || '857145323352' }}
+      TARGET_ENVIRONMENT: ${{ inputs.environment || (github.ref_name == 'main' && 'prod' || 'homolog') }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Java
+        if: ${{ true }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Set up Python
+        if: ${{ false }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate and test
+        if: ${{ true }}
+        env:
+          MAVEN_OPTS: -Xmx1024m
+        run: mvn -B -ntp clean verify
+      - name: Start PostgreSQL test dependency
+        if: ${{ false }}
+        run: |
+          docker run --detach --name dgcar-payment-test-db             --env POSTGRES_USER=payment_test             --env POSTGRES_PASSWORD=payment_test_only             --env POSTGRES_DB=payment_emulator_test             --publish 127.0.0.1:5432:5432 postgres:16
+          for attempt in $(seq 1 30); do
+            if docker exec dgcar-payment-test-db pg_isready -U payment_test -d payment_emulator_test >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs dgcar-payment-test-db
+          exit 1
+      - name: Lint Python
+        if: ${{ false }}
+        uses: astral-sh/ruff-action@v3
+        with:
+          version: '0.14.14'
+          args: check .
+      - name: Validate and test
+        if: ${{ false }}
+        env:
+          PAYMENT_TEST_DATABASE_URL: postgresql://payment_test:payment_test_only@127.0.0.1:5432/payment_emulator_test
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements-test.txt
+          python -m coverage run --branch --source=emulator -m unittest -v
+          python -m coverage report --fail-under=90
+      - name: Clean up PostgreSQL test dependency
+        if: always() && ${{ false }}
+        run: docker rm --force dgcar-payment-test-db || true
+      - name: Confirm runner AWS identity
+        run: aws sts get-caller-identity >/dev/null
+      - name: Authenticate Docker to ECR
+        run: |
+          aws ecr get-login-password --region "$AWS_REGION" |
+            docker login --username AWS --password-stdin "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+      - name: Build and publish image by commit
+        id: publish
+        run: |
+          set -euo pipefail
+          repository="dgcar-fase4/$TARGET_ENVIRONMENT/billing"
+          image="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$repository"
+          docker build --pull --tag "$image:sha-$GITHUB_SHA" .
+          docker push "$image:sha-$GITHUB_SHA"
+          digest="$(aws ecr describe-images --repository-name "$repository" --image-ids "imageTag=sha-$GITHUB_SHA" --query 'imageDetails[0].imageDigest' --output text)"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.32.2
+      - name: Configure cluster access
+        run: |
+          set -euo pipefail
+          aws eks update-kubeconfig --region "$AWS_REGION" --name "dgcar-fase4-$TARGET_ENVIRONMENT-eks"
+          kubectl get namespace oficina >/dev/null
+      - name: Create or update service runtime configuration
+        env:
+          RUNTIME_CONFIGMAP_NAME: billing-runtime
+          RUNTIME_SECRET_BINDINGS: 'dgcar-jwt-publica:public.pem:DGCAR_JWT_PUBLIC_KEY_PEM;billing-pagamentos:internal-token:BILLING_PAGAMENTOS_INTERNAL_TOKEN;payment-segredos:api-token:PAYMENT_API_TOKEN;payment-segredos:webhook-secret:PAYMENT_WEBHOOK_SECRET;notification-interno:token:NOTIFICATION_INTERNAL_TOKEN'
+          DGCAR_JWT_ISSUER: ${{ vars.DGCAR_JWT_ISSUER }}
+          DGCAR_JWT_AUDIENCE: ${{ vars.DGCAR_JWT_AUDIENCE }}
+          DGCAR_JWT_KEY_ID: ${{ vars.DGCAR_JWT_KEY_ID }}
+          BILLING_PAGAMENTOS_INTERNAL_TOKEN: ${{ secrets.BILLING_PAGAMENTOS_INTERNAL_TOKEN }}
+          DGCAR_JWT_PUBLIC_KEY_PEM: ${{ secrets.DGCAR_JWT_PUBLIC_KEY_PEM }}
+          NOTIFICATION_INTERNAL_TOKEN: ${{ secrets.NOTIFICATION_INTERNAL_TOKEN }}
+          PAYMENT_API_TOKEN: ${{ secrets.PAYMENT_API_TOKEN }}
+          PAYMENT_WEBHOOK_SECRET: ${{ secrets.PAYMENT_WEBHOOK_SECRET }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$RUNTIME_CONFIGMAP_NAME" ]]; then
+            : "${DGCAR_JWT_ISSUER:?DGCAR_JWT_ISSUER is required}"
+            : "${DGCAR_JWT_AUDIENCE:?DGCAR_JWT_AUDIENCE is required}"
+            : "${DGCAR_JWT_KEY_ID:?DGCAR_JWT_KEY_ID is required}"
+            kubectl create configmap "$RUNTIME_CONFIGMAP_NAME" -n oficina \
+              --from-literal=issuer="$DGCAR_JWT_ISSUER" \
+              --from-literal=audience="$DGCAR_JWT_AUDIENCE" \
+              --from-literal=key-id="$DGCAR_JWT_KEY_ID" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          fi
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          import subprocess
+
+          bindings = {}
+          for binding in os.environ["RUNTIME_SECRET_BINDINGS"].split(";"):
+              parts = binding.split(":")
+              name, key, variable = parts[:3]
+              optional = len(parts) == 4 and parts[3] == "optional"
+              value = os.environ.get(variable, "")
+              if not value and not optional:
+                  raise SystemExit(f"Required GitHub Environment secret {variable} is missing.")
+              if value:
+                  bindings.setdefault(name, {})[key] = value
+
+          for name, values in bindings.items():
+              result = subprocess.run(
+                  ["kubectl", "get", "secret", name, "-n", "oficina", "-o", "json"],
+                  capture_output=True, text=True, check=False
+              )
+              if result.returncode == 0:
+                  existing = json.loads(result.stdout)
+              elif "NotFound" in result.stderr:
+                  existing = {}
+              else:
+                  raise SystemExit("Could not inspect existing Kubernetes Secret.")
+              data = dict(existing.get("data", {}))
+              data.update({key: base64.b64encode(value.encode()).decode() for key, value in values.items()})
+              old_metadata = existing.get("metadata", {})
+              metadata = {"name": name, "namespace": "oficina"}
+              for field in ("labels", "annotations"):
+                  if field in old_metadata:
+                      metadata[field] = old_metadata[field]
+              manifest = {"apiVersion": "v1", "kind": "Secret", "metadata": metadata, "type": "Opaque", "data": data}
+              subprocess.run(["kubectl", "apply", "-f", "-"], input=json.dumps(manifest), text=True, check=True)
+          PY
+      - name: Synchronize runtime connection secrets
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+          TARGET_ENVIRONMENT: ${{ env.TARGET_ENVIRONMENT }}
+          SERVICE_SECRET_NAME: dgcar-fase4/${{ env.TARGET_ENVIRONMENT }}/runtime/billing/database-connection
+          RABBIT_SECRET_NAME: dgcar-fase4/${{ env.TARGET_ENVIRONMENT }}/runtime/rabbitmq/connection
+          KUBE_SECRET_NAME: billing-conexoes
+          CONNECTION_KIND: sql
+        run: |
+          set -euo pipefail
+          connection_json="$(aws secretsmanager get-secret-value --region "$AWS_REGION" --secret-id "$SERVICE_SECRET_NAME" --query SecretString --output text)"
+          rabbit_json='{}'
+          if [[ "$CONNECTION_KIND" != "payment" ]]; then
+            rabbit_json="$(aws secretsmanager get-secret-value --region "$AWS_REGION" --secret-id "$RABBIT_SECRET_NAME" --query SecretString --output text)"
+          fi
+          export CONNECTION_SECRET_JSON="$connection_json" RABBIT_SECRET_JSON="$rabbit_json"
+          python3 - <<'PY' | kubectl apply -f -
+          import base64, json, os, subprocess
+          name = os.environ["KUBE_SECRET_NAME"]
+          kind = os.environ["CONNECTION_KIND"]
+          current = subprocess.run(["kubectl", "get", "secret", name, "-n", "oficina", "-o", "json"], capture_output=True, text=True)
+          existing = json.loads(current.stdout) if current.returncode == 0 else {}
+          data = dict(existing.get("data", {}))
+          service = json.loads(os.environ["CONNECTION_SECRET_JSON"])
+          if kind == "sql":
+              values = {"jdbc-url": service["jdbc-url"], "db-user": service["db-user"], "db-password": service["db-password"]}
+          elif kind == "mongo":
+              values = {"mongo-uri": service["mongo-uri"]}
+          else:
+              values = {"database-url": service["database_url"]}
+          if kind != "payment":
+              rabbit = json.loads(os.environ["RABBIT_SECRET_JSON"])
+              values["rabbit-uri"] = rabbit["rabbit-uri"]
+          data.update({key: base64.b64encode(value.encode()).decode() for key, value in values.items()})
+          metadata = {"name": name, "namespace": "oficina"}
+          old_metadata = existing.get("metadata", {})
+          for field in ("labels", "annotations"):
+              if field in old_metadata:
+                  metadata[field] = old_metadata[field]
+          print(json.dumps({"apiVersion": "v1", "kind": "Secret", "metadata": metadata, "type": "Opaque", "data": data}))
+          PY
+          unset CONNECTION_SECRET_JSON RABBIT_SECRET_JSON connection_json rabbit_json
+      - name: Apply overlay and immutable image
+        env:
+          IMAGE: ${{ steps.publish.outputs.image }}
+        run: |
+          set -euo pipefail
+          test -n "$IMAGE"
+          kubectl kustomize --load-restrictor=LoadRestrictionsNone k8s/aws | kubectl apply -f -
+          deployment=billing
+          current_image="$(kubectl get deployment "$deployment" -n oficina -o jsonpath='{.spec.template.spec.containers[?(@.name=="billing")].image}')"
+          if [[ "$current_image" != "$IMAGE" ]]; then
+            kubectl set image "deployment/$deployment" "billing=$IMAGE" -n oficina
+          else
+            kubectl rollout restart "deployment/$deployment" -n oficina
+          fi
+          kubectl rollout status "deployment/billing" -n oficina --timeout=10m
+          actual="$(kubectl get deployment billing -n oficina -o jsonpath='{.spec.template.spec.containers[?(@.name=="billing")].image}')"
+          test "$actual" = "$IMAGE"
