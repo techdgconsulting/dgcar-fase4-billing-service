@@ -29,8 +29,17 @@ jobs:
       AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
       AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID || '857145323352' }}
       TARGET_ENVIRONMENT: ${{ inputs.environment || (github.ref_name == 'main' && 'prod' || 'homolog') }}
+      PAYMENT_EMULATOR_SCRIPT: ${{ github.workspace }}/dgcar-fase4-payment-emulator/emulator.py
+      PAYMENT_PYTHON: python3
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout Payment Emulator test dependency
+        uses: actions/checkout@v4
+        with:
+          repository: techdgconsulting/dgcar-fase4-payment-emulator
+          ref: ${{ (github.ref_name == 'main' || (github.event_name == 'pull_request' && github.base_ref == 'main')) && 'main' || 'fase4/desenvolvimento' }}
+          path: dgcar-fase4-payment-emulator
+          persist-credentials: false
       - name: Set up Java
         if: ${{ true }}
         uses: actions/setup-java@v4
@@ -47,7 +56,10 @@ jobs:
         if: ${{ true }}
         env:
           MAVEN_OPTS: -Xmx1024m
-        run: mvn -B -ntp -Ddgcar.billing.ambiente=true clean verify
+        run: |
+          test -f "$PAYMENT_EMULATOR_SCRIPT"
+          "$PAYMENT_PYTHON" --version
+          mvn -B -ntp -Ddgcar.billing.ambiente=true clean verify
       - name: Start PostgreSQL test dependency
         if: ${{ false }}
         run: |

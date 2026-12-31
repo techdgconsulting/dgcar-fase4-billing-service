@@ -13,8 +13,18 @@ jobs:
     name: Build, testes, cobertura e qualidade
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      PAYMENT_EMULATOR_SCRIPT: ${{ github.workspace }}/dgcar-fase4-payment-emulator/emulator.py
+      PAYMENT_PYTHON: python3
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout Payment Emulator test dependency
+        uses: actions/checkout@v4
+        with:
+          repository: techdgconsulting/dgcar-fase4-payment-emulator
+          ref: ${{ (github.ref_name == 'main' || (github.event_name == 'pull_request' && github.base_ref == 'main')) && 'main' || 'fase4/desenvolvimento' }}
+          path: dgcar-fase4-payment-emulator
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,6 +34,8 @@ jobs:
         run: >-
           docker run --rm -v "${{ github.workspace }}:/spec:ro"
           redocly/cli:2.98.0 lint --extends=minimal /spec/openapi/billing-service.yaml
+      - name: Verify Payment Emulator test dependency
+        run: test -f "$PAYMENT_EMULATOR_SCRIPT" && "$PAYMENT_PYTHON" --version
       - name: Build, testes, gate JaCoCo (90% linhas) e SpotBugs
         run: mvn -B -ntp -Ddgcar.billing.ambiente=true clean verify
       - name: Validar artefatos de cobertura

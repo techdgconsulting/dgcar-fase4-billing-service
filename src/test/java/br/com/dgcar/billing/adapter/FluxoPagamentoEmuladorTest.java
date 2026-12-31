@@ -55,7 +55,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
    billingPort.set(billing.porta());String base="http://127.0.0.1:"+billing.porta();
    assertEquals(202,submit(client,mapper,base,token,rejected,charge,"rejected"));
    Thread.sleep(2200);assertEquals("PENDENTE",status(db,rejected));
-   var builder=new ProcessBuilder(python,"-u",script.toString()).redirectErrorStream(true).redirectOutput(temp.resolve("emulator.log").toFile());
+   var builder=new ProcessBuilder(python,"-u",script.toString()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD);
    builder.environment().put("PAYMENT_API_TOKEN",providerToken);builder.environment().put("PAYMENT_WEBHOOK_SECRET",secret);builder.environment().put("PAYMENT_WEBHOOK_URL","http://localhost:"+proxy.getAddress().getPort()+"/webhook");builder.environment().put("PAYMENT_PORT",Integer.toString(emulatorPort));builder.environment().put("PAYMENT_BIND","0.0.0.0");builder.environment().put("PAYMENT_DB",temp.resolve("payments.sqlite3").toString());emulator=builder.start();
    awaitStatus(db,rejected,"RECUSADO");assertEquals(1,failures.get());assertNotNull(rejectedId.get());assertTrue(delivery.get(rejectedId.get()).size()>=2);assertEquals(delivery.get(rejectedId.get()).get(0),delivery.get(rejectedId.get()).get(1));
    String duplicate=delivery.get(rejectedId.get()).get(0);var replay=HttpRequest.newBuilder(URI.create(base+"/interno/v1/webhooks/pagamentos")).header("Content-Type","application/json").header("X-DGCar-Event-Id",rejectedId.get()).header("X-DGCar-Signature",signature.get()).POST(HttpRequest.BodyPublishers.ofString(duplicate)).build();assertEquals(204,client.send(replay,HttpResponse.BodyHandlers.discarding()).statusCode());
