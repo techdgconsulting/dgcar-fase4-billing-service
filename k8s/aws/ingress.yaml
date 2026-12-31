@@ -1,0 +1,31 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dgcar-billing-api
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80}]'
+    alb.ingress.kubernetes.io/security-groups: __GATEWAY_ALB_SECURITY_GROUP_ID__
+    alb.ingress.kubernetes.io/manage-backend-security-group-rules: "true"
+    alb.ingress.kubernetes.io/healthcheck-path: /
+    alb.ingress.kubernetes.io/success-codes: "200-499"
+    alb.ingress.kubernetes.io/group.name: dgcar-public-api
+    alb.ingress.kubernetes.io/group.order: "20"
+spec:
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          - path: /v1/ordens/*/cobrancas*
+            pathType: ImplementationSpecific
+            backend: {service: {name: billing, port: {number: 8084}}}
+          - path: /api/orcamentos*
+            pathType: ImplementationSpecific
+            backend: {service: {name: billing, port: {number: 8084}}}
+          - path: /v1/ordens/*/orcamentos*
+            pathType: ImplementationSpecific
+            backend: {service: {name: billing, port: {number: 8084}}}
+          - path: /v1/orcamentos*
+            pathType: ImplementationSpecific
+            backend: {service: {name: billing, port: {number: 8084}}}

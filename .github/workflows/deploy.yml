@@ -213,7 +213,9 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$IMAGE"
-          kubectl kustomize --load-restrictor=LoadRestrictionsNone k8s/aws | kubectl apply -f -
+          alb_sg="$(kubectl get configmap dgcar-gateway-runtime -n oficina -o jsonpath='{.data.albSecurityGroupId}')"
+          test -n "$alb_sg" || { echo "The shared internal ALB security group reference was not initialized." >&2; exit 1; }
+          kubectl kustomize --load-restrictor=LoadRestrictionsNone k8s/aws | sed "s/__GATEWAY_ALB_SECURITY_GROUP_ID__/$alb_sg/g" | kubectl apply -f -
           deployment=billing
           current_image="$(kubectl get deployment "$deployment" -n oficina -o jsonpath='{.spec.template.spec.containers[?(@.name=="billing")].image}')"
           if [[ "$current_image" != "$IMAGE" ]]; then

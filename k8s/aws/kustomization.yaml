@@ -4,5 +4,6 @@ namespace: oficina
 resources:
 - ../base
 - pagamentos-service.yaml
+- ingress.yaml
 patches:
 - path: deployment-patch.yaml
