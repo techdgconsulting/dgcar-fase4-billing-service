@@ -1,0 +1,79 @@
+﻿apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: billing
+spec:
+  template:
+    spec:
+      containers:
+      - name: billing
+        env:
+        - name: BILLING_HTTP_LOCAL
+          value: 'true'
+        - name: BILLING_HTTP_BIND
+          value: 0.0.0.0
+        - name: BILLING_HTTP_PORT
+          value: '8084'
+        - name: BILLING_TOKEN_ISSUER
+          value: null
+          valueFrom:
+            configMapKeyRef:
+              name: billing-runtime
+              key: issuer
+        - name: BILLING_TOKEN_AUDIENCE
+          value: null
+          valueFrom:
+            configMapKeyRef:
+              name: billing-runtime
+              key: audience
+        - name: BILLING_TOKEN_KEY_ID
+          value: null
+          valueFrom:
+            configMapKeyRef:
+              name: billing-runtime
+              key: key-id
+        - name: BILLING_OS_BASE_URL
+          value: http://os:8080
+        - name: BILLING_PAGAMENTOS_SIMULADOS_LOCAL
+          value: 'true'
+        - name: BILLING_PAGAMENTOS_HTTP_BIND
+          value: 0.0.0.0
+        - name: BILLING_EMULATOR_URL
+          value: http://payment-emulator:8090/v1/payments
+        - name: BILLING_PAGAMENTOS_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: billing-pagamentos
+              key: internal-token
+        - name: BILLING_WEBHOOK_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: payment-segredos
+              key: webhook-secret
+        - name: BILLING_EMULATOR_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: payment-segredos
+              key: api-token
+        - name: BILLING_NOTIFICATION_BASE_URL
+          value: http://notification:8084
+        - name: BILLING_NOTIFICATION_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: notification-interno
+              key: token
+        ports:
+        - name: pagamentos
+          containerPort: 8085
+          protocol: TCP
+        volumeMounts:
+        - name: jwt-publica
+          mountPath: /var/run/dgcar
+          readOnly: true
+      volumes:
+      - name: jwt-publica
+        secret:
+          secretName: dgcar-jwt-publica
+          items:
+          - key: public.pem
+            path: public.pem

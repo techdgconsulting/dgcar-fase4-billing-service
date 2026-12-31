@@ -35,7 +35,7 @@ paths:
         '403': {description: Perfil não autorizado.}
         '404': {description: Solicitação não encontrada no Billing.}
         '405': {description: Método não permitido.}
-        '503': {description: Integração não configurada, indisponível ou resposta inválida.}
+        '503': {description: "Integração não configurada, indisponível ou resposta inválida."}
   /v1/ordens/{osId}/orcamentos:
     get:
       summary: Lista versões de orçamento de uma OS
@@ -97,7 +97,7 @@ paths:
         '403': {description: Perfil não autorizado.}
         '404': {description: Orçamento inexistente.}
         '405': {description: Método não permitido.}
-        '409': {description: Conflito de versão, chave ou estado do orçamento.}
+        '409': {description: "Conflito de versão, chave ou estado do orçamento."}
         '413': {description: Corpo muito grande.}
         '415': {description: Tipo de conteúdo inválido.}
         '503': {description: Banco indisponível.}
@@ -145,13 +145,13 @@ paths:
                 required: [mensagemId]
                 properties:
                   mensagemId: {type: string, format: uuid}
-        '400': {description: Identificador, corpo ou parâmetros inválidos.}
+        '400': {description: "Identificador, corpo ou parâmetros inválidos."}
         '401': {description: Token de acesso ausente ou inválido.}
         '403': {description: Perfil sem permissão.}
         '404': {description: Orçamento inexistente.}
         '405': {description: Método não permitido.}
         '409': {description: Orçamento indisponível para decisão.}
-        '503': {description: Origem dos links não configurada, banco ou OS indisponível.}
+        '503': {description: "Origem dos links não configurada, banco ou OS indisponível."}
   /v1/orcamentos/{orcamentoId}/link-decisao:
     post:
       summary: Emite credencial de decisão para um orçamento
@@ -171,7 +171,7 @@ paths:
                   expiraEm: {type: string, format: date-time}
                   linkAprovacao: {type: string, format: uri, nullable: true}
                   linkReprovacao: {type: string, format: uri, nullable: true}
-        '400': {description: Identificador, corpo ou parâmetro inválido.}
+        '400': {description: "Identificador, corpo ou parâmetro inválido."}
         '401': {description: Token de acesso ausente ou inválido.}
         '403': {description: Perfil sem permissão.}
         '405': {description: Método não permitido.}
@@ -189,7 +189,7 @@ paths:
         '400': {description: Corpo ou token malformado.}
         '404': {description: Token não encontrado.}
         '405': {description: Método não permitido.}
-        '409': {description: Link já usado ou substituído, ou orçamento indisponível para decisão.}
+        '409': {description: "Link já usado ou substituído, ou orçamento indisponível para decisão."}
         '410': {description: Link expirado.}
         '503': {description: Banco indisponível.}
   /api/orcamentos/decisoes-cliente/{token}/recusar:
@@ -204,7 +204,7 @@ paths:
         '400': {description: Corpo ou token malformado.}
         '404': {description: Token não encontrado.}
         '405': {description: Método não permitido.}
-        '409': {description: Link já usado ou substituído, ou orçamento indisponível.}
+        '409': {description: "Link já usado ou substituído, ou orçamento indisponível."}
         '410': {description: Link expirado.}
         '503': {description: Banco indisponível.}
   /v1/orcamentos/republicacoes/{operacaoId}:
@@ -402,7 +402,7 @@ paths:
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil diferente de CLIENTE.}
         '404': {description: Orçamento inexistente ou não pertencente ao cliente.}
-        '409': {description: Versão divergente, orçamento já decidido, chave conflitante ou aprovação de orçamento vencido ou sem validade conhecida.}
+        '409': {description: "Versão divergente, orçamento já decidido, chave conflitante ou aprovação de orçamento vencido ou sem validade conhecida."}
         '413': {description: Corpo excede 4096 bytes.}
         '415': {description: Tipo de conteúdo inválido.}
         '503': {description: Banco ou OS indisponível.}

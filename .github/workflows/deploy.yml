@@ -47,7 +47,7 @@ jobs:
         if: ${{ true }}
         env:
           MAVEN_OPTS: -Xmx1024m
-        run: mvn -B -ntp clean verify
+        run: mvn -B -ntp -Ddgcar.billing.ambiente=true clean verify
       - name: Start PostgreSQL test dependency
         if: ${{ false }}
         run: |

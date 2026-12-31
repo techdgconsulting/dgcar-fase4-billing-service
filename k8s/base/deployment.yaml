@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: billing
+  labels: {app.kubernetes.io/name: billing}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: billing}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: billing}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: billing
+          image: dgcar/billing:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8084}
+            - {name: health, containerPort: 8087}
+          env:
+            - {name: BILLING_HEALTH_ENABLED, value: "true"}
+            - {name: BILLING_HTTP_LOCAL, value: "true"}
+            - {name: BILLING_HTTP_BIND, value: "0.0.0.0"}
+            - {name: BILLING_OS_BASE_URL, value: "http://os-api:8080"}
+            - {name: BILLING_PUBLIC_KEY_FILE, value: /var/run/dgcar/public.pem}
+            - {name: BILLING_TOKEN_ISSUER, value: identity-local}
+            - {name: BILLING_TOKEN_AUDIENCE, value: dgcar-local}
+            - {name: BILLING_TOKEN_KEY_ID, value: teste}
+            - name: BILLING_JDBC_URL
+              valueFrom: {secretKeyRef: {name: billing-conexoes, key: jdbc-url}}
+            - name: BILLING_DB_USER
+              valueFrom: {secretKeyRef: {name: billing-conexoes, key: db-user}}
+            - name: BILLING_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: billing-conexoes, key: db-password}}
+            - name: BILLING_RABBIT_URI
+              valueFrom: {secretKeyRef: {name: billing-conexoes, key: rabbit-uri}}
+          startupProbe:
+            httpGet: {path: /live, port: health}
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /ready, port: health}
+            periodSeconds: 5
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet: {path: /live, port: health}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: jwt-publica, mountPath: /var/run/dgcar, readOnly: true}
+      volumes:
+        - name: jwt-publica
+          secret: {secretName: billing-chave-publica}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: billing
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/name: billing}
+  ports:
+    - {name: http, port: 8084, targetPort: http}
