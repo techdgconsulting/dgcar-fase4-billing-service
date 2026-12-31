@@ -30,10 +30,18 @@ jobs:
         run: test -s target/jacoco-merged.exec && test -s target/site/jacoco/jacoco.xml
       - name: Construir imagem do serviço
         run: docker build -t dgcar/billing-service:ci .
-      - name: Validar manifestos Kubernetes
-        run: >-
-          docker run --rm -v "${{ github.workspace }}/k8s:/manifests:ro"
-          ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary /manifests
+      - name: Configurar kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.31.4
+      - name: Renderizar e validar overlays Kubernetes
+        run: |
+          cmp -s k8s/deployment.yaml k8s/base/deployment.yaml
+          kubectl kustomize k8s/base > "$RUNNER_TEMP/base-manifests.yaml"
+          kubectl kustomize k8s/aws > "$RUNNER_TEMP/aws-manifests.yaml"
+          docker run --rm -v "$RUNNER_TEMP:/rendered:ro" \
+            ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary \
+            /rendered/base-manifests.yaml /rendered/aws-manifests.yaml
       - name: Publicar relatórios
         if: always()
         uses: actions/upload-artifact@v4
