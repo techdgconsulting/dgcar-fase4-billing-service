@@ -35,7 +35,11 @@ jobs:
           docker run --rm -v "${{ github.workspace }}:/spec:ro"
           redocly/cli:2.98.0 lint --extends=minimal /spec/openapi/billing-service.yaml
       - name: Verify Payment Emulator test dependency
-        run: test -f "$PAYMENT_EMULATOR_SCRIPT" && "$PAYMENT_PYTHON" --version
+        run: |
+          test -f "$PAYMENT_EMULATOR_SCRIPT"
+          "$PAYMENT_PYTHON" --version
+          "$PAYMENT_PYTHON" -m pip install --disable-pip-version-check -r "$GITHUB_WORKSPACE/dgcar-fase4-payment-emulator/requirements.txt"
+          "$PAYMENT_PYTHON" -c 'import psycopg; print("Payment Emulator Python dependencies are available.")'
       - name: Build, testes, gate JaCoCo (90% linhas) e SpotBugs
         run: mvn -B -ntp -Ddgcar.billing.ambiente=true clean verify
       - name: Validar artefatos de cobertura

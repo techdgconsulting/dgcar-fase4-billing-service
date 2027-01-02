@@ -59,6 +59,8 @@ jobs:
         run: |
           test -f "$PAYMENT_EMULATOR_SCRIPT"
           "$PAYMENT_PYTHON" --version
+          "$PAYMENT_PYTHON" -m pip install --disable-pip-version-check -r "$GITHUB_WORKSPACE/dgcar-fase4-payment-emulator/requirements.txt"
+          "$PAYMENT_PYTHON" -c 'import psycopg; print("Payment Emulator Python dependencies are available.")'
           mvn -B -ntp -Ddgcar.billing.ambiente=true clean verify
       - name: Start PostgreSQL test dependency
         if: ${{ false }}
